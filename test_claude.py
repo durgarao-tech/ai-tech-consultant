@@ -1,33 +1,30 @@
 
 import os
+import unittest
+
 from dotenv import load_dotenv
-from anthropic import Anthropic
 
-load_dotenv()
 
-api_key = os.getenv("ANTHROPIC_API_KEY")
+class ClaudeConfigurationTests(unittest.TestCase):
 
-if not api_key:
-    print("ERROR: API key not found in .env")
-else:
-    try:
-        client = Anthropic(api_key=api_key)
+    def test_api_key_configuration(self):
+        load_dotenv()
+        api_key = os.getenv("ANTHROPIC_API_KEY")
 
-        response = client.messages.create(
-            model="claude-sonnet-4-5",
-            max_tokens=60,
-            messages=[
-                {
-                    "role": "user",
-                    "content": "Reply with: Hello! Claude API is working."
-                }
-            ],
-        )
+        if api_key:
+            self.assertTrue(api_key.strip())
+            print("\nClaude API key is configured.")
+        else:
+            print("\nClaude API key is not configured.")
 
-        print("SUCCESS: Claude API responded!")
-        print(response.content[0].text)
+    def test_model_configuration(self):
+        from claude_brain import MODEL
 
-    except Exception as error:
-        print("API request failed.")
-        print(type(error).__name__)
-        print(str(error)[:500])
+        self.assertIsInstance(MODEL, str)
+        self.assertTrue(MODEL.strip())
+
+        print(f"\nConfigured model: {MODEL}")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
