@@ -16,18 +16,30 @@ CATEGORIES = {
         "error", "bug", "broken", "not working", "issue",
         "problem", "api", "setup", "configure", "critical",
         "system down", "security breach",
+        "logo", "header", "image", "images", "upload",
+        "video", "file format", "size limit",
+        "backup", "download", "restore",
+        "ssl", "certificate", "security warning",
+        "layout", "homepage", "website",
     ],
     "billing": [
         "billing", "invoice", "payment", "refund", "charge",
-        "subscription", "price",
+        "subscription", "price", "receipt", "charged",
+        "renewal", "cancelled", "cancellation",
     ],
     "account": [
         "account", "login", "password", "user", "access",
-        "profile", "permission",
+        "profile", "permission", "invitation",
+        "invite", "invitation link", "verification",
+        "administrator", "two-factor",
     ],
     "sales": [
         "pricing", "demo", "purchase", "plan", "features",
-        "upgrade",
+        "upgrade", "multiple locations", "locations",
+        "cities", "integrations", "integration",
+        "third-party", "evaluating", "sales team",
+        "sales representative", "representative",
+        "enterprise", "trial", "membership",
     ],
 }
 
@@ -50,8 +62,20 @@ def classify_email(subject: str, body: str) -> dict:
         best_category = "general"
 
     urgent_terms = [
-        "urgent", "asap", "immediately", "critical",
-        "system down", "security breach",
+        "urgent",
+        "asap",
+        "immediately",
+        "critical",
+        "system down",
+        "security breach",
+        "security warning",
+        "ssl certificate",
+        "charged twice",
+        "charged two times",
+        "duplicate charge",
+        "homepage is not working",
+        "homepage not working",
+        "website stopped",
     ]
 
     priority = (
@@ -94,8 +118,9 @@ def search_knowledge_brain(question: str) -> dict:
             "results": [],
         }
 
+
 def get_approved_writing_pattern(category: str) -> str:
-    """Get the latest approved edited draft for an email category."""
+    """Get the latest approved feedback note for an email category."""
 
     if not FEEDBACK_FILE.exists():
         return ""
@@ -113,10 +138,11 @@ def get_approved_writing_pattern(category: str) -> str:
                 record.get("email_category") == category
                 and record.get("decision") == "approved"
                 and record.get("changed") is True
+                and record.get("feedback", "").strip()
             ):
                 approved_patterns.append(
-    record.get("feedback", "")
-)
+                    record["feedback"].strip()
+                )
 
     if not approved_patterns:
         return ""
@@ -131,9 +157,11 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
     body = str(email.get("body", "")).strip()
 
     classification = classify_email(subject, body)
+
     writing_guidance = get_approved_writing_pattern(
-    classification["category"]
-)
+        classification["category"]
+    )
+
     if evidence_result.get("status") != "success":
         draft = (
             "Thank you for contacting us. We are unable to verify "
@@ -158,14 +186,12 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
 
         else:
             draft = (
-    "Thank you for contacting us.\n\n"
-    "I found potentially relevant documentation for "
-    "your request. Our support team will review the "
-    "details and confirm the appropriate next steps.\n\n"
-    "Please see the references below."
-)
-
-
+                "Thank you for contacting us.\n\n"
+                "I found potentially relevant documentation for "
+                "your request. Our support team will review the "
+                "details and confirm the appropriate next steps.\n\n"
+                "Please see the references below."
+            )
 
             sources = [
                 {
@@ -178,14 +204,15 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
             status = "draft_ready_for_review"
 
     return {
-    "email_subject": subject,
-    "classification": classification,
-    "draft_reply": draft,
-    "sources": sources,
-    "status": status,
-    "approval_required": True,
-    "writing_guidance": writing_guidance,
-}  
+        "email_subject": subject,
+        "classification": classification,
+        "draft_reply": draft,
+        "sources": sources,
+        "status": status,
+        "approval_required": True,
+        "writing_guidance": writing_guidance,
+    }
+
 
 def record_audit(event: dict) -> None:
     """Append an audit event as one JSON object per line."""
