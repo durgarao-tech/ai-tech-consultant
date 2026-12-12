@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import xml.etree.ElementTree as ET
 
 import httpx
@@ -15,6 +15,8 @@ SITEMAP_URL = (
     "https://support.brilliantdirectories.com/support/sitemap.xml"
 )
 
+ALLOWED_HOST = "support.brilliantdirectories.com"
+
 DATA_DIR = Path("data")
 OUTPUT_FILE = DATA_DIR / "articles.json"
 CHECKPOINT_FILE = DATA_DIR / "checkpoint.json"
@@ -23,15 +25,13 @@ HEADERS = {
     "User-Agent": "AI-Tech-Consultant-Student-Project/1.0"
 }
 
-# False = incremental mode.
-# True = refresh every URL during the next run.
 RECRAWL_ALL = False
-
-# Refresh articles older than this many days.
 REFRESH_AFTER_DAYS = 7
 
-# Wait between requests to avoid overloading the website.
 REQUEST_DELAY_SECONDS = 1
+MAX_RETRIES = 3
+RETRY_DELAY_SECONDS = 2
+BATCH_SIZE = 10
 
 CONTENT_SELECTORS = [
     "[itemprop='articleBody']",
@@ -45,9 +45,211 @@ CONTENT_SELECTORS = [
     "#content",
 ]
 
+RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def is_allowed_url(url):
+    """Allow only HTTP(S) URLs on the official support website."""
+    parsed = urlparse(url)
+
+    return (
+        parsed.scheme in ("http", "https")
+        and parsed.netloc.lower() == ALLOWED_HOST
+    )
+def is_article_url(url):
+    """Accept only individual knowledge-base article pages."""
+    parsed = urlparse(url)
+
+    return (
+        is_allowed_url(url)
+        and parsed.path.startswith("/support/solutions/articles/")
+    )
+
+def load_json(path, default):
+    if not path.exists():
+        return default
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except (OSError, json.JSONDecodeError):
+        print(f"Warning: Could not read {path}. Using default.")
+        return default
+
+
+def atomic_save_json(path, data):
+    """Write to a temporary file before replacing the original."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    temp_path = path.with_suffix(".tmp")
+
+    temp_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    temp_path.replace(path)
+
+
+def save_progress(articles, completed, sitemap_urls):
+    atomic_save_json(
+        OUTPUT_FILE,
+        list(articles.values()),
+    )
+
+    atomic_save_json(
+        CHECKPOINT_FILE,
+        {
+            "completed_urls": sorted(completed),
+            "sitemap_urls": sorted(sitemap_urls),
+            "saved_at": now_iso(),
+        },
+    )
+
+
+async def get_with_retries(client, url):
+    """Download a URL with retries for temporary errors."""
+
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            response = await client.get(url)
+
+            if response.status_code in RETRY_STATUS_CODES:
+                if attempt == MAX_RETRIES:
+                    response.raise_for_status()
+
+                retry_after = response.headers.get("Retry-After")
+
+                try:
+                    wait_time = min(
+                        float(retry_after),
+                        30,
+                    ) if retry_after else RETRY_DELAY_SECONDS * attempt
+                except ValueError:
+                    wait_time = RETRY_DELAY_SECONDS * attempt
+
+                print(
+                    f"Temporary HTTP {response.status_code}. "
+                    f"Retry {attempt}/{MAX_RETRIES} in {wait_time}s."
+                )
+
+                await asyncio.sleep(wait_time)
+                continue
+
+            response.raise_for_status()
+            return response
+
+        except (httpx.TimeoutException, httpx.NetworkError) as error:
+            if attempt == MAX_RETRIES:
+                raise
+
+            wait_time = RETRY_DELAY_SECONDS * attempt
+
+            print(
+                f"Network error: {type(error).__name__}. "
+                f"Retry {attempt}/{MAX_RETRIES} in {wait_time}s."
+            )
+
+            await asyncio.sleep(wait_time)
+
+    raise RuntimeError(f"Could not download {url}")
+
+
+def local_name(tag):
+    """Remove an XML namespace from a tag."""
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+async def read_sitemap(client, sitemap_url, visited=None):
+    """Read a sitemap or recursively process a sitemap index."""
+
+    if visited is None:
+        visited = set()
+
+    if sitemap_url in visited:
+        return {}
+
+    if not is_allowed_url(sitemap_url):
+        raise ValueError(f"External sitemap rejected: {sitemap_url}")
+
+    visited.add(sitemap_url)
+
+    print(f"Reading sitemap: {sitemap_url}")
+
+    response = await get_with_retries(client, sitemap_url)
+
+    root = ET.fromstring(response.content)
+
+    root_type = local_name(root.tag)
+
+    if root_type not in ("urlset", "sitemapindex"):
+        raise ValueError("Unsupported sitemap XML format.")
+
+    discovered = {}
+
+    if root_type == "sitemapindex":
+        child_sitemaps = []
+
+        for element in root.iter():
+            if local_name(element.tag) == "loc" and element.text:
+                child_url = element.text.strip()
+
+                if is_allowed_url(child_url):
+                    child_sitemaps.append(child_url)
+
+        print(f"Found {len(child_sitemaps)} child sitemaps.")
+
+        for child_url in child_sitemaps:
+            child_results = await read_sitemap(
+                client,
+                child_url,
+                visited,
+            )
+            discovered.update(child_results)
+            await asyncio.sleep(REQUEST_DELAY_SECONDS)
+
+    elif root_type == "urlset":
+        for url_element in root:
+            if local_name(url_element.tag) != "url":
+                continue
+
+            page_url = None
+            lastmod = None
+            sitemap_images = []
+
+            for element in url_element:
+                tag_name = local_name(element.tag)
+
+                if tag_name == "loc" and element.text:
+                    page_url = element.text.strip()
+
+                elif tag_name == "lastmod" and element.text:
+                    lastmod = element.text.strip()
+
+                elif tag_name == "image":
+                    for image_element in element:
+                        if (
+                            local_name(image_element.tag) == "loc"
+                            and image_element.text
+                        ):
+                            sitemap_images.append(
+                                image_element.text.strip()
+                            )
+
+            if page_url and is_article_url(page_url):
+                discovered[page_url] = {
+                    "lastmod": lastmod,
+                    "sitemap_images": sitemap_images,
+                }
+
+    return discovered
+
 
 def clean_text(text):
-    """Normalize whitespace and remove repeated or irrelevant lines."""
     cleaned_lines = []
     previous_line = ""
 
@@ -78,8 +280,8 @@ def clean_text(text):
     return "\n".join(cleaned_lines).strip()
 
 
-def extract_page(soup, url):
-    """Extract the page title and best available content."""
+def extract_page(soup, url, sitemap_images=None):
+    """Extract article text, headings, and associated image URLs."""
 
     for element in soup.select(
         "script, style, nav, footer, header, noscript, "
@@ -117,56 +319,53 @@ def extract_page(soup, url):
     if content_region is None:
         content_region = soup.body or soup
 
+    headings = []
+
+    for heading in content_region.select("h1, h2, h3"):
+        heading_text = heading.get_text(" ", strip=True)
+
+        if heading_text and heading_text not in headings:
+            headings.append(heading_text)
+
     raw_text = content_region.get_text("\n", strip=True)
     content = clean_text(raw_text)
 
-    return title, content
+    images = []
+
+    for image in content_region.select("img"):
+        image_url = (
+            image.get("src")
+            or image.get("data-src")
+            or image.get("data-lazy-src")
+        )
+
+        if not image_url and image.get("srcset"):
+            image_url = image.get("srcset").split(",")[0].strip().split(" ")[0]
+
+        if image_url:
+            absolute_url = urljoin(url, image_url)
+
+            if urlparse(absolute_url).scheme in ("http", "https"):
+                if absolute_url not in images:
+                    images.append(absolute_url)
+
+    for image_url in sitemap_images or []:
+        if image_url.startswith(("http://", "https://")):
+            if image_url not in images:
+                images.append(image_url)
+
+    return title, content, headings, images
 
 
-def load_json(path, default):
-    """Load JSON safely, or return the default if the file is absent."""
-    if not path.exists():
-        return default
+def should_fetch(url, articles, sitemap_data, now):
+    """Decide whether an article needs refreshing."""
 
-    with path.open("r", encoding="utf-8") as file:
-        return json.load(file)
-
-
-def save_progress(articles, completed):
-    """Save article data and checkpoint without losing progress."""
-
-    article_data = list(articles.values())
-
-    temp_articles = OUTPUT_FILE.with_suffix(".tmp")
-    temp_articles.write_text(
-        json.dumps(
-            article_data,
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    temp_articles.replace(OUTPUT_FILE)
-
-    temp_checkpoint = CHECKPOINT_FILE.with_suffix(".tmp")
-    temp_checkpoint.write_text(
-        json.dumps(sorted(completed), indent=2),
-        encoding="utf-8",
-    )
-    temp_checkpoint.replace(CHECKPOINT_FILE)
-
-
-def should_fetch(url, completed, articles, now):
-    """Decide whether a URL needs to be downloaded."""
-
-    if RECRAWL_ALL:
+    if RECRAWL_ALL or url not in articles:
         return True
 
-    # Retry URLs that are not marked complete or have no saved article.
-    if url not in completed or url not in articles:
-        return True
+    article = articles[url]
 
-    fetched_at = articles[url].get("fetched_at", "")
+    fetched_at = article.get("fetched_at", "")
 
     try:
         fetched_date = datetime.fromisoformat(
@@ -178,20 +377,27 @@ def should_fetch(url, completed, articles, now):
                 tzinfo=timezone.utc
             )
 
-        age = now - fetched_date
-
-        # Refresh old articles.
-        return age >= timedelta(days=REFRESH_AFTER_DAYS)
+        if now - fetched_date >= timedelta(
+            days=REFRESH_AFTER_DAYS
+        ):
+            return True
 
     except (ValueError, TypeError, AttributeError):
-        # Retry records with missing or invalid timestamps.
         return True
+
+    # Refresh when the sitemap's last modification date changes.
+    sitemap_lastmod = sitemap_data.get("lastmod")
+    saved_lastmod = article.get("sitemap_lastmod")
+
+    if sitemap_lastmod and sitemap_lastmod != saved_lastmod:
+        return True
+
+    return False
 
 
 async def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Load existing articles and preserve their data.
     existing_records = load_json(OUTPUT_FILE, [])
 
     articles = {
@@ -200,8 +406,14 @@ async def main():
         if isinstance(article, dict) and article.get("url")
     }
 
-    # The checkpoint remains a JSON list of completed URLs.
-    completed = set(load_json(CHECKPOINT_FILE, []))
+    checkpoint = load_json(CHECKPOINT_FILE, {})
+
+    if isinstance(checkpoint, list):
+        completed = set(checkpoint)
+    elif isinstance(checkpoint, dict):
+        completed = set(checkpoint.get("completed_urls", []))
+    else:
+        completed = set()
 
     failed_urls = []
     processed = 0
@@ -217,106 +429,141 @@ async def main():
 
         print("Downloading sitemap...")
 
-        response = await client.get(SITEMAP_URL)
-        response.raise_for_status()
+        sitemap_data = await read_sitemap(
+            client,
+            SITEMAP_URL,
+        )
 
-        root = ET.fromstring(response.content)
+        sitemap_urls = set(sitemap_data.keys())
 
-        namespace = {
-            "sm": "http://www.sitemaps.org/schemas/sitemap/0.9"
-        }
+        print(f"Found {len(sitemap_urls)} article URLs.")
 
-        urls = sorted({
-            node.text.strip()
-            for node in root.findall(".//sm:loc", namespace)
-            if node.text and node.text.strip()
-        })
+        if not sitemap_urls:
+            raise RuntimeError(
+                "No article URLs found. "
+                "Existing data has not been deleted."
+            )
 
-        # Only crawl the official support website.
-        urls = [
-            url for url in urls
-            if urlparse(url).scheme in ("http", "https")
-            and urlparse(url).netloc.lower()
-            == "support.brilliantdirectories.com"
+        now = datetime.now(timezone.utc)
+
+        urls_to_fetch = [
+            url
+            for url in sorted(sitemap_urls)
+            if should_fetch(
+                url,
+                articles,
+                sitemap_data[url],
+                now,
+            )
         ]
 
-        print(f"Found {len(urls)} URLs.")
+        skipped = len(sitemap_urls) - len(urls_to_fetch)
+
         print(
             "Mode:",
             "FULL REFRESH" if RECRAWL_ALL else "INCREMENTAL",
         )
+        print(f"Articles to download: {len(urls_to_fetch)}")
+        print(f"Fresh articles skipped: {skipped}")
 
-        now = datetime.now(timezone.utc)
+        for batch_start in range(0, len(urls_to_fetch), BATCH_SIZE):
+            batch = urls_to_fetch[
+                batch_start:batch_start + BATCH_SIZE
+            ]
 
-        for index, url in enumerate(urls, start=1):
+            print(
+                f"\nProcessing batch "
+                f"{batch_start // BATCH_SIZE + 1}"
+            )
 
-            if not should_fetch(url, completed, articles, now):
-                skipped += 1
-                continue
+            for url in batch:
+                try:
+                    response = await get_with_retries(client, url)
 
-            try:
-                page = await client.get(url)
-                page.raise_for_status()
+                    soup = BeautifulSoup(
+                        response.text,
+                        "lxml",
+                    )
 
-                soup = BeautifulSoup(page.text, "lxml")
-                title, content = extract_page(soup, url)
+                    title, content, headings, images = extract_page(
+                        soup,
+                        url,
+                        sitemap_data[url].get("sitemap_images"),
+                    )
 
-                if not content:
+                    if not content:
+                        raise ValueError("Article content is empty.")
+
+                    articles[url] = {
+                        "url": url,
+                        "title": title,
+                        "content": content,
+                        "headings": headings,
+                        "images": images,
+                        "sitemap_lastmod": sitemap_data[url].get(
+                            "lastmod"
+                        ),
+                        "fetched_at": now_iso(),
+                    }
+
+                    completed.add(url)
+                    processed += 1
+
+                    print(
+                        f"Updated: {processed} | "
+                        f"Images: {len(images)} | "
+                        f"Headings: {len(headings)}"
+                    )
+
+                except Exception as error:
                     failed_urls.append(url)
-                    print(f"Empty page; will retry later: {url}")
-                    continue
+                    print(
+                        f"Failed; will retry on next run: "
+                        f"{url} - {type(error).__name__}"
+                    )
 
-                # Save or update the article only after successful extraction.
-                articles[url] = {
-                    "url": url,
-                    "title": title,
-                    "content": content,
-                    "fetched_at": datetime.now(
-                        timezone.utc
-                    ).isoformat(),
-                }
+                finally:
+                    await asyncio.sleep(REQUEST_DELAY_SECONDS)
 
-                completed.add(url)
-                processed += 1
+            save_progress(
+                articles,
+                completed,
+                sitemap_urls,
+            )
 
-                print(
-                    f"Updated: {processed} | "
-                    f"Checked: {index}/{len(urls)}"
-                )
+            print(
+                f"Progress saved: "
+                f"{min(batch_start + BATCH_SIZE, len(urls_to_fetch))}"
+                f"/{len(urls_to_fetch)}"
+            )
 
-            except (httpx.HTTPError, ET.ParseError, ValueError) as error:
-                failed_urls.append(url)
-                print(f"Failed; will retry later: {url} — {error}")
+        # Remove only URLs no longer present in a successfully read sitemap.
+        removed_urls = set(articles.keys()) - sitemap_urls
 
-            except Exception as error:
-                failed_urls.append(url)
-                print(f"Unexpected error for {url}: {error}")
+        for removed_url in removed_urls:
+            del articles[removed_url]
 
-            finally:
-                # Save regularly, including after failed requests.
-                if index % 10 == 0:
-                    save_progress(articles, completed)
-                    print(f"Progress saved at {index}/{len(urls)}")
-
-                await asyncio.sleep(REQUEST_DELAY_SECONDS)
-
-        # Save all final progress.
-        save_progress(articles, completed)
+        # Preserve existing content for failed article downloads.
+        save_progress(
+            articles,
+            completed,
+            sitemap_urls,
+        )
 
     print("\nIngestion finished.")
     print(f"Articles saved: {len(articles)}")
-    print(f"URLs skipped (still fresh): {skipped}")
+    print(f"URLs skipped (fresh): {skipped}")
     print(f"URLs updated successfully: {processed}")
-    print(f"Failed or empty URLs: {len(failed_urls)}")
+    print(f"Failed URLs: {len(failed_urls)}")
+    print(f"Deleted sitemap entries: {len(removed_urls)}")
     print(f"Articles file: {OUTPUT_FILE.resolve()}")
     print(f"Checkpoint file: {CHECKPOINT_FILE.resolve()}")
 
     if failed_urls:
         print(
-            "\nSome URLs failed. They were not newly marked complete "
-            "and can be retried on a later run."
+            "\nFailed articles remain available for retry "
+            "during the next run."
         )
-
-
 if __name__ == "__main__":
     asyncio.run(main())
+    
