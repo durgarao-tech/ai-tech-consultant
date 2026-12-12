@@ -94,6 +94,35 @@ def search_knowledge_brain(question: str) -> dict:
             "results": [],
         }
 
+def get_approved_writing_pattern(category: str) -> str:
+    """Get the latest approved edited draft for an email category."""
+
+    if not FEEDBACK_FILE.exists():
+        return ""
+
+    approved_patterns = []
+
+    with FEEDBACK_FILE.open("r", encoding="utf-8") as file:
+        for line in file:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            if (
+                record.get("email_category") == category
+                and record.get("decision") == "approved"
+                and record.get("changed") is True
+            ):
+                approved_patterns.append(
+    record.get("feedback", "")
+)
+
+    if not approved_patterns:
+        return ""
+
+    return approved_patterns[-1]
+
 
 def build_draft(email: dict, evidence_result: dict) -> dict:
     """Build a reviewable draft; never send email."""
@@ -102,7 +131,9 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
     body = str(email.get("body", "")).strip()
 
     classification = classify_email(subject, body)
-
+    writing_guidance = get_approved_writing_pattern(
+    classification["category"]
+)
     if evidence_result.get("status") != "success":
         draft = (
             "Thank you for contacting us. We are unable to verify "
@@ -127,12 +158,14 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
 
         else:
             draft = (
-                "Thank you for contacting us.\n\n"
-                "I found potentially relevant documentation for "
-                "your request. Our support team will review the "
-                "details and confirm the appropriate next steps.\n\n"
-                "Please see the references below."
-            )
+    "Thank you for contacting us.\n\n"
+    "I found potentially relevant documentation for "
+    "your request. Our support team will review the "
+    "details and confirm the appropriate next steps.\n\n"
+    "Please see the references below."
+)
+
+
 
             sources = [
                 {
@@ -145,14 +178,14 @@ def build_draft(email: dict, evidence_result: dict) -> dict:
             status = "draft_ready_for_review"
 
     return {
-        "email_subject": subject,
-        "classification": classification,
-        "draft_reply": draft,
-        "sources": sources,
-        "status": status,
-        "approval_required": True,
-    }
-
+    "email_subject": subject,
+    "classification": classification,
+    "draft_reply": draft,
+    "sources": sources,
+    "status": status,
+    "approval_required": True,
+    "writing_guidance": writing_guidance,
+}  
 
 def record_audit(event: dict) -> None:
     """Append an audit event as one JSON object per line."""
