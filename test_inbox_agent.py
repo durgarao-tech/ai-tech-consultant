@@ -51,6 +51,7 @@ class InboxAgentTests(unittest.TestCase):
             record = json.loads(
                 audit_path.read_text(encoding="utf-8").strip()
             )
+
             self.assertEqual(record["event"], "human_review")
             self.assertEqual(record["decision"], "approved")
             self.assertFalse(record["email_sent"])
@@ -83,6 +84,43 @@ class InboxAgentTests(unittest.TestCase):
         self.assertTrue(result["approval_required"])
         self.assertEqual(result["status"], "draft_ready_for_review")
         self.assertEqual(len(result["sources"]), 1)
+
+    def test_human_feedback_is_saved(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            feedback_path = Path(temp_dir) / "feedback.jsonl"
+            audit_path = Path(temp_dir) / "audit.jsonl"
+
+            email = {
+                "subject": "Login problem",
+                "body": "I cannot access my account.",
+            }
+
+            with patch.object(
+                inbox_agent, "FEEDBACK_FILE", feedback_path
+            ):
+                with patch.object(
+                    inbox_agent, "AUDIT_FILE", audit_path
+                ):
+                    result = inbox_agent.record_human_feedback(
+                        email=email,
+                        original_draft="Original reply",
+                        edited_draft="Improved reply",
+                        decision="approved",
+                        feedback="Made the reply clearer.",
+                    )
+
+            self.assertEqual(result["status"], "success")
+            self.assertTrue(result["changed"])
+
+            record = json.loads(
+                feedback_path.read_text(encoding="utf-8").strip()
+            )
+
+            self.assertEqual(record["email_category"], "account")
+            self.assertEqual(record["original_draft"], "Original reply")
+            self.assertEqual(record["edited_draft"], "Improved reply")
+            self.assertEqual(record["decision"], "approved")
+            self.assertTrue(record["changed"])
 
 
 if __name__ == "__main__":
