@@ -121,6 +121,110 @@ class InboxAgentTests(unittest.TestCase):
             self.assertEqual(record["edited_draft"], "Improved reply")
             self.assertEqual(record["decision"], "approved")
             self.assertTrue(record["changed"])
+    
+    def test_no_feedback_returns_empty_guidance(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            feedback_path = Path(temp_dir) / "feedback.jsonl"
+
+            with patch.object(inbox_agent, "FEEDBACK_FILE", feedback_path):
+                result = inbox_agent.get_approved_writing_pattern("billing")
+
+            self.assertEqual(result, "")
+
+    def test_approved_feedback_is_retrieved(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            feedback_path = Path(temp_dir) / "feedback.jsonl"
+
+            record = {
+                "email_category": "billing",
+                "decision": "approved",
+                "changed": True,
+                "feedback": "Use polite and simple language.",
+            }
+
+            feedback_path.write_text(
+                json.dumps(record) + "\n",
+                encoding="utf-8",
+            )
+
+            with patch.object(inbox_agent, "FEEDBACK_FILE", feedback_path):
+                result = inbox_agent.get_approved_writing_pattern("billing")
+
+            self.assertEqual(result, "Use polite and simple language.")
+
+    def test_rejected_feedback_is_ignored(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            feedback_path = Path(temp_dir) / "feedback.jsonl"
+
+            record = {
+                "email_category": "billing",
+                "decision": "rejected",
+                "changed": True,
+                "feedback": "Do not use this rejected guidance.",
+            }
+
+            feedback_path.write_text(
+                json.dumps(record) + "\n",
+                encoding="utf-8",
+            )
+
+            with patch.object(inbox_agent, "FEEDBACK_FILE", feedback_path):
+                result = inbox_agent.get_approved_writing_pattern("billing")
+
+            self.assertEqual(result, "")
+
+    def test_feedback_from_other_category_is_ignored(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            feedback_path = Path(temp_dir) / "feedback.jsonl"
+
+            record = {
+                "email_category": "sales",
+                "decision": "approved",
+                "changed": True,
+                "feedback": "Use sales-specific language.",
+            }
+
+            feedback_path.write_text(
+                json.dumps(record) + "\n",
+                encoding="utf-8",
+            )
+
+            with patch.object(inbox_agent, "FEEDBACK_FILE", feedback_path):
+                result = inbox_agent.get_approved_writing_pattern("billing")
+
+            self.assertEqual(result, "")
+
+    def test_writing_guidance_is_separate_from_customer_reply(self):
+        email = {
+            "subject": "Invoice payment issue",
+            "body": "I need help with my invoice.",
+        }
+
+        evidence = {
+            "status": "success",
+            "results": [
+                {
+                    "title": "Billing Guide",
+                    "url": "https://example.com/billing",
+                }
+            ],
+        }
+
+        with patch.object(
+            inbox_agent,
+            "get_approved_writing_pattern",
+            return_value="Use polite and simple language.",
+        ):
+            result = inbox_agent.build_draft(email, evidence)
+
+        self.assertEqual(
+            result["writing_guidance"],
+            "Use polite and simple language.",
+        )
+        self.assertNotIn(
+            "Use polite and simple language.",
+            result["draft_reply"],
+        )
 
 
 if __name__ == "__main__":
