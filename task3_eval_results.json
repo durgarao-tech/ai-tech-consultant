@@ -38,12 +38,12 @@
     {
       "case_id": "unchanged_meeting",
       "passed": true,
-      "details": "[{'change': 'unchanged', 'source_line': 1, 'text': 'Customer: Manage users', 'previous_requirement_id': 'REQ-001'}]"
+      "details": "[{'change': 'unchanged', 'source_line': 1, 'text': 'Manage users', 'confidence': 'rule_based_needs_review', 'requires_human_review': True, 'previous_requirement_id': 'REQ-001', 'previous_version': 'Customer: Manage users'}]"
     },
     {
       "case_id": "changed_meeting_requires_review",
       "passed": true,
-      "details": "[{'change': 'new_or_changed_needs_review', 'proposed_id': 'REQ-002', 'source_line': 1, 'text': 'Customer: Search users', 'previous_version': None, 'requires_human_review': True}]"
+      "details": "[{'change': 'new_or_changed_needs_review', 'source_line': 1, 'text': 'Search users', 'confidence': 'rule_based_needs_review', 'requires_human_review': True, 'proposed_id': 'REQ-002'}]"
     },
     {
       "case_id": "estimate_two_requirements",
@@ -103,7 +103,7 @@
     {
       "case_id": "requirement_source_text",
       "passed": true,
-      "details": "{'id': 'REQ-001', 'meeting': 'Meeting 1', 'source_line': 1, 'source_text': 'Customer: Export reports to CSV', 'type': 'needs_review', 'classification': 'unclassified_needs_review', 'requirement': 'Customer: Export reports to CSV', 'confidence': 'not_assessed', 'classification_requires_human_review': True}"
+      "details": "{'id': 'REQ-001', 'meeting': 'Meeting 1', 'source_line': 1, 'source_text': 'Customer: Export reports to CSV', 'type': 'needs_review', 'classification': 'unclassified_needs_review', 'requirement': 'Export reports to CSV', 'confidence': 'not_assessed', 'classification_requires_human_review': True}"
     }
   ]
 }

@@ -86,5 +86,6 @@ class TestMeetingScope(unittest.TestCase):
         self.assertEqual(result["results"][0]["title"], "User guide")
 
 
+
 if __name__ == "__main__":
     unittest.main()
