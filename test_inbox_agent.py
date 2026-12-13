@@ -225,6 +225,81 @@ class InboxAgentTests(unittest.TestCase):
             "Use polite and simple language.",
             result["draft_reply"],
         )
+    
+    def test_auto_send_eligibility_after_20_unchanged_approvals(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "state.json"
+
+            with patch.object(
+                inbox_agent, "AUTO_SEND_STATE_FILE", state_path
+            ):
+                for _ in range(20):
+                    result = inbox_agent.update_auto_send_eligibility(
+                        "billing", "approved", False
+                    )
+
+            self.assertEqual(result["consecutive_unchanged"], 20)
+            self.assertTrue(result["auto_send_eligible"])
+            self.assertFalse(result["email_sent"])
+
+    def test_edited_draft_resets_eligibility_counter(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "state.json"
+
+            with patch.object(
+                inbox_agent, "AUTO_SEND_STATE_FILE", state_path
+            ):
+                for _ in range(20):
+                    inbox_agent.update_auto_send_eligibility(
+                        "billing", "approved", False
+                    )
+
+                result = inbox_agent.update_auto_send_eligibility(
+                    "billing", "approved", True
+                )
+
+            self.assertEqual(result["consecutive_unchanged"], 0)
+            self.assertFalse(result["auto_send_eligible"])
+
+    def test_rejected_draft_resets_eligibility_counter(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "state.json"
+
+            with patch.object(
+                inbox_agent, "AUTO_SEND_STATE_FILE", state_path
+            ):
+                for _ in range(20):
+                    inbox_agent.update_auto_send_eligibility(
+                        "billing", "approved", False
+                    )
+
+                result = inbox_agent.update_auto_send_eligibility(
+                    "billing", "rejected", False
+                )
+
+            self.assertEqual(result["consecutive_unchanged"], 0)
+            self.assertFalse(result["auto_send_eligible"])
+
+    def test_email_categories_have_separate_counters(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "state.json"
+
+            with patch.object(
+                inbox_agent, "AUTO_SEND_STATE_FILE", state_path
+            ):
+                for _ in range(5):
+                    billing = inbox_agent.update_auto_send_eligibility(
+                        "billing", "approved", False
+                    )
+
+                for _ in range(3):
+                    sales = inbox_agent.update_auto_send_eligibility(
+                        "sales", "approved", False
+                    )
+
+            self.assertEqual(billing["consecutive_unchanged"], 5)
+            self.assertEqual(sales["consecutive_unchanged"], 3)
+    
 
 
 if __name__ == "__main__":

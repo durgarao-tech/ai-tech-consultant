@@ -9,7 +9,8 @@ import requests
 BRAIN_API_URL = "http://127.0.0.1:8000"
 AUDIT_FILE = Path("data") / "inbox_audit.jsonl"
 FEEDBACK_FILE = Path("data") / "inbox_feedback.jsonl"
-
+AUTO_SEND_THRESHOLD = 20  
+AUTO_SEND_STATE_FILE = Path("data") / "auto_send_state.json"
 
 CATEGORIES = {
     "technical_support": [
@@ -227,6 +228,56 @@ def record_audit(event: dict) -> None:
     with AUDIT_FILE.open("a", encoding="utf-8") as file:
         file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+def update_auto_send_eligibility(
+    category: str,
+    decision: str,
+    changed: bool,
+) -> dict:
+    """Track consecutive unchanged approvals for one email category."""
+
+    state_file = AUTO_SEND_STATE_FILE
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+
+    if state_file.exists():
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            state = {}
+    else:
+        state = {}
+
+    if category not in CATEGORIES and category != "general":
+        raise ValueError("Unknown email category.")
+
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("Decision must be approved or rejected.")
+
+    current = state.get(category, {"consecutive_unchanged": 0})
+
+    if decision == "approved" and changed is False:
+        current["consecutive_unchanged"] += 1
+    else:
+        current["consecutive_unchanged"] = 0
+
+    count = current["consecutive_unchanged"]
+    eligible = count >= AUTO_SEND_THRESHOLD
+
+    current["auto_send_eligible"] = eligible
+    state[category] = current
+
+    state_file.write_text(
+        json.dumps(state, indent=2),
+        encoding="utf-8",
+    )
+
+    return {
+        "category": category,
+        "consecutive_unchanged": count,
+        "threshold": AUTO_SEND_THRESHOLD,
+        "auto_send_eligible": eligible,
+        "email_sent": False,
+    }
+
 
 def process_email(email: dict) -> dict:
     """Classify, retrieve evidence, draft, and record the result."""
@@ -322,7 +373,11 @@ def record_human_feedback(
 
     with FEEDBACK_FILE.open("a", encoding="utf-8") as file:
         file.write(json.dumps(record, ensure_ascii=False) + "\n")
-
+    eligibility = update_auto_send_eligibility(
+        category=record["email_category"],
+        decision=decision,
+        changed=record["changed"],
+    )
     record_audit({
         "event": "human_feedback_recorded",
         "decision": decision,
@@ -335,6 +390,7 @@ def record_human_feedback(
         "decision": decision,
         "changed": record["changed"],
         "message": "Human feedback saved successfully.",
+        "auto_send_eligibility": eligibility,
     }
 
 
