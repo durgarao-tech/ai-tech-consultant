@@ -1,30 +1,35 @@
 
 # AI Tech Consultant
 
-An AI-assisted prototype with three components: Knowledge Brain, Inbox Agent, and Meeting to Scope.
+An AI-assisted prototype containing three connected components: Knowledge Brain, Inbox Agent, and Meeting to Scope.
 
 ## 1. Project Overview
 
-### Task 1: Python Knowledge Brain
-- Crawls Brilliant Directories support documentation.
-- Stores article content, URLs, and timestamps.
+### Task 1: Knowledge Brain (Python)
+- Crawls public Brilliant Directories support documentation using its sitemap.
+- Stores article content, URLs, timestamps, headings, and image references.
 - Provides keyword-based document search through a FastAPI API.
-- Supports grounded answers using Claude when API access is available.
-- Includes abstention handling, security checks, and incremental ingestion.
+- Supports grounded answer generation using Claude when API access and credits are available.
+- Includes source references, abstention handling, security checks, retries, checkpoints, and incremental ingestion.
+- Image URLs are extracted, but visual image understanding is not implemented.
 
-### Task 2: Inbox Agent
-Classifies incoming emails by category and priority. 
-Searches the Knowledge Brain API for relevant documentation.
-- Creates reply drafts for human review.
-- Records review decisions in an audit log.
-- Does not send emails automatically.
+### Task 2: Inbox Agent (Python)
+- Classifies incoming emails by category and priority.
+- Searches the Knowledge Brain API for relevant documentation.
+- Creates template-based reply drafts for human review.
+- Records human decisions and feedback in an audit log.
+- Tracks eligibility after 20 consecutive unchanged approvals per email category.
+- Does not send emails automatically. Eligibility tracking is not an auto-send implementation.
+- Includes 50 sample customer emails.
 
-### Task 3: Meeting to Scope
+### Task 3: Meeting to Scope (Python)
 - Extracts requirements from meeting transcripts.
 - Records source lines for traceability.
 - Searches the Knowledge Brain API for related documentation.
-- Compares follow-up meeting notes.
-- Creates preliminary estimates and records approval decisions.
+- Compares follow-up meeting notes using rule-based comparison logic.
+- Identifies changed, new, unchanged, and out-of-scope requests.
+- Creates preliminary task estimates and proposal drafts.
+- Requires human review and approval. Nothing is automatically sent to clients.
 
 ## 2. Technologies
 
@@ -34,7 +39,7 @@ Searches the Knowledge Brain API for relevant documentation.
 - Beautiful Soup and lxml
 - Anthropic Python SDK
 - python-dotenv
-- unittest
+- pytest
 - JSON and JSON Lines
 
 ## 3. Setup
@@ -67,7 +72,7 @@ Start the Knowledge Brain API:
 python -m uvicorn main:app --reload
 ```
 
-Open the API documentation at:
+Open the API documentation:
 
 http://127.0.0.1:8000/docs
 
@@ -83,40 +88,46 @@ Run Meeting to Scope:
 python meeting_scope.py
 ```
 
-Run the combined test suite:
+Run the complete test suite:
 
 ```powershell
-python -m unittest test_search.py test_claude_brain.py test_main.py test_security.py test_inbox_agent.py test_meeting_scope.py -v
+python -m pytest -v
 ```
 
-## 5. Testing and Limitations
+## 5. Evaluation Results
 
-The combined local unit test suite passed 28 tests on 18 October 2026.
+Latest local evaluation results:
 
-Separate task-level evaluations were completed on 19 October 2026:
+| Component | Passed | Failed | Result |
+|---|---:|---:|---:|
+| Task 1: Knowledge Brain | 17/20 | 3 | 85% |
+| Task 2: Inbox Agent | 20/20 | 0 | 100% |
+| Task 3: Meeting to Scope | 20/20 | 0 | 100% |
+| Complete unit test suite | 49/49 | 0 | Passed |
 
-- **Task 1 — Knowledge Brain:** 17 of 20 cases passed (85%).
-- **Task 2 — Inbox Agent:** 20 of 20 cases passed (100%).
-- **Task 3 — Meeting to Scope:** 20 of 20 cases passed (100%).
+These are local code and retrieval evaluation results. They do not establish production readiness or live AI accuracy.
 
-These are local evaluation results and do not establish production readiness or live AI accuracy.
-
-**Known limitations:**
+## 6. Known Limitations
 
 - Live Claude generation has not been verified because the Anthropic API account has insufficient credits.
-- Search uses keyword matching; complete semantic and hybrid retrieval is not implemented.
+- Search currently uses keyword matching; semantic and hybrid retrieval are not implemented.
+- Task 1's unrelated-question case needs further evaluation through the `/answer` endpoint.
+- Image references are extracted, but images are not visually interpreted.
 - Inbox replies use templates and require human review.
-- Meeting requirements need human review, and estimates are preliminary.
-- Citation accuracy, prompt-injection resistance, complex requirement changes, and end-to-end workflows need further testing. 
+- The 20-approval tracker records auto-send eligibility only; no automatic email sending is implemented.
+- Meeting comparison is rule-based, not AI semantic comparison.
+- Meeting requirements and preliminary estimates require human review.
+- A scheduled daily sitemap synchronization workflow is not yet configured.
 
-## 6. Project Files
+## 7. Project Files
 
-- `ingest.py` — documentation ingestion
-- `main.py` — Knowledge Brain API
-- `claude_brain.py` — Claude answer generation
-- `inbox_agent.py` — email classification and draft workflow
-- `meeting_scope.py` — requirement extraction and scope workflow
-- `test_*.py` — automated tests
-- `EVALS.md` — evaluation results and limitations
-- `DESIGN.md` — architecture and design decisions
-- `AI_LOG.md` — AI-assisted development record
+- `ingest.py` - documentation ingestion
+- `main.py` - Knowledge Brain API
+- `claude_brain.py` - Claude answer generation
+- `inbox_agent.py` - email classification and draft workflow
+- `meeting_scope.py` - requirement extraction and scope workflow
+- `eval_task1.py`, `eval_task2.py`, `eval_task3.py` - task evaluations
+- `test_*.py` - automated tests
+- `EVALS.md` - evaluation results and limitations
+- `DESIGN.md` - architecture and design decisions
+- `AI_LOG.md` - AI-assisted development record

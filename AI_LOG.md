@@ -3,24 +3,42 @@
 
 ## AI Coding Assistant
 
-ChatGPT was used as an AI coding assistant during development. The developer reviewed instructions, ran commands locally, and checked the resulting behavior.
+ChatGPT was used as an AI coding assistant during development. The developer reviewed suggestions, ran commands locally, inspected outputs, and tested the implementation before accepting changes.
 
-## Five Prompts Used During Development
+## Five Important Prompts Used
 
-1. Help build a Python documentation crawler that reads a support sitemap and stores article content, URLs, and timestamps.
-2. Help create a FastAPI application that searches stored documentation and returns relevant source URLs.
-3. Help implement Claude-based grounded answers with abstention, limited error messages, and prompt-injection safeguards.
-4. Help create an Inbox Agent that classifies emails, retrieves Knowledge Brain results, drafts replies, and requires human approval.
-5. Help implement a Meeting-to-Scope workflow that extracts transcript lines, tracks follow-up changes, estimates effort, and records approval decisions.
+The following prompts summarize actual development requests. They are paraphrased rather than presented as exact quotations.
 
-These prompts summarize the actual development requests made during the project. They are paraphrased rather than presented as exact quotations.
+1. Help build a Python documentation crawler that reads a support sitemap, downloads articles in batches, handles retries, and saves article content and metadata.
+2. Help create a FastAPI application that searches stored support documentation and returns relevant article information and source URLs.
+3. Help implement a Claude-based answer workflow with evidence-based responses, abstention when evidence is insufficient, safe error handling, and prompt-injection safeguards.
+4. Help build an Inbox Agent that classifies customer emails, retrieves Knowledge Brain results, prepares draft replies, and records human approval or rejection.
+5. Help build a Meeting-to-Scope workflow that extracts requirements from transcripts, compares follow-up meetings, estimates effort, and creates proposal drafts requiring human approval.
 
-## Rejected or Unused AI Output
+## Rejected Implementation Approach
 
-No specific rejected AI answer has been documented here yet. A real example must be recorded before submission: include the actual answer or proposed change, explain why it was rejected, and state what was done instead. Do not invent a rejected answer.
+**Area:** Meeting-to-Scope follow-up comparison.
+
+**Problem identified:** An earlier comparison approach did not reliably distinguish changed requirements, unchanged requirements, new requests, and out-of-scope requests.
+
+**Decision:** The earlier approach was not accepted as sufficient. The comparison logic was improved to identify these categories separately, preserve previous requirements that were not revisited, and flag results for human review.
+
+**Verification:** The updated implementation was tested using the follow-up meeting transcript. The Task 3 evaluation passed 20 of 20 cases, and its 10 unit tests passed.
+
+This is a record of a rejected implementation approach, not a verbatim AI-generated answer.
 
 ## Verification and Limitations
 
-The developer ran the combined local Python unit test suite and observed 28 passing tests on 18 October 2026.
+The latest complete automated test run passed **49 tests** using:
 
-Live Claude answer generation could not be verified because the Anthropic API account had insufficient credits. Local mocked tests do not establish live-model accuracy. Further task-level evaluations and implementation work remain necessary.
+`python -m pytest -v`
+
+Task-level evaluation results:
+
+- Knowledge Brain: 17/20.
+- Inbox Agent: 20/20.
+- Meeting to Scope: 20/20.
+
+Live Claude answer generation could not be fully verified because the available Anthropic API account had insufficient credits. Mocked tests and local evaluations do not establish live AI accuracy.
+
+The developer reviewed and tested the implementation locally. The project still has limitations documented in `DESIGN.md` and `EVALS.md`.

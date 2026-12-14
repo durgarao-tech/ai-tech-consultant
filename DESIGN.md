@@ -3,106 +3,189 @@
 
 ## 1. Overview
 
-AI Tech Consultant is a Python prototype that connects three workflows:
+AI Tech Consultant is a Python prototype connecting three business workflows:
 
-1. Knowledge Brain — retrieves information from support documentation.
-2. Inbox Agent — classifies emails and prepares drafts for human review.
-3. Meeting to Scope — extracts meeting requirements and creates preliminary scope information.
+1. **Knowledge Brain:** Collects support articles and provides documentation search and question-answering endpoints.
+2. **Inbox Agent:** Classifies customer emails, retrieves related documentation, prepares draft replies, and records human decisions.
+3. **Meeting to Scope:** Extracts requirements from meeting transcripts, estimates development effort, and creates proposal drafts.
 
-Tasks 2 and 3 use the Knowledge Brain API as their documentation retrieval source.
+Tasks 2 and 3 use the Knowledge Brain API as their documentation retrieval source. The prototype emphasizes traceability, human review, and honest handling of unavailable or insufficient evidence.
 
-## 2. Architecture
+## 2. System Architecture
 
 ```text
 Brilliant Directories Support Sitemap
                  |
                  v
-           ingest.py
+              ingest.py
+       Sitemap and article crawler
                  |
                  v
-         data/articles.json
+          data/articles.json
                  |
                  v
-             main.py
-          FastAPI endpoints
-           /search /answer
+               main.py
+             FastAPI API
+          /health /search /answer
                  |
-         +-------+-------+
-         |               |
-         v               v
-   inbox_agent.py   meeting_scope.py
-         |               |
-         v               v
- Email draft and     Requirements,
- human review        scope and estimate
-         |               |
-         +-------+-------+
+          +------+------+
+          |             |
+          v             v
+    inbox_agent.py  meeting_scope.py
+          |             |
+          v             v
+   Email classification  Requirement extraction
+   Knowledge search      Knowledge search
+   Draft generation      Follow-up comparison
+   Human decisions       Task estimation
+          |             |
+          v             v
+     Inbox audit     Meeting output files
+          |             |
+          +------+------+
                  |
                  v
-            Audit logs
+          Human review
 ```
 
-Claude answer generation is implemented in `claude_brain.py` and is called by the Knowledge Brain answer workflow. Live generation requires an Anthropic API account with sufficient credits.
+The main implementation uses Python, FastAPI, Requests, BeautifulSoup, JSON storage, and pytest. Claude integration is implemented in `claude_brain.py`, but live generation could not be fully evaluated because the available Anthropic API account did not have sufficient credits.
 
 ## 3. Task 1 — Knowledge Brain
 
-### Ingestion
+### 3.1 Data ingestion
 
-`ingest.py` reads the support sitemap, downloads article pages, extracts article content, and saves records in JSON format. Each record includes fields such as title, content, URL, and fetch timestamp.
+`ingest.py` reads the Brilliant Directories Solution Center sitemap and downloads support article pages.
 
-Incremental ingestion checks existing timestamps and skips recently fetched records under the configured refresh policy. Failed or missing records can be retried.
+The crawler supports:
+- Sitemap index and sitemap URL processing.
+- Batched article processing.
+- Retry attempts for temporary request failures.
+- Checkpoint saving so progress can be recovered.
+- Article content, headings, and image URL extraction.
+- Sitemap `lastmod` information and refresh checks.
+- Detection of articles removed from a successfully retrieved sitemap.
 
-### Retrieval and API
+The latest crawl processed 1,560 sitemap URLs and saved 1,559 articles. One article failed to download. The saved article data is stored in `data/articles.json`.
 
-`main.py` loads article records and performs keyword-based retrieval. The current implementation gives article-title matches additional weight and returns excerpts, matched terms, scores, and source URLs.
+The crawler extracts image URLs and associates them with article records. It does not yet understand image contents visually.
 
-The FastAPI application exposes health, search, and answer endpoints. When the query lacks adequate evidence, the answer workflow can abstain. Claude generation is attempted when relevant evidence is available and API configuration permits it.
+### 3.2 Retrieval and API
 
-### Security
+`main.py` provides a FastAPI application with:
+- `/health` — checks API availability.
+- `/search` — retrieves relevant support articles using keyword-based scoring.
+- `/answer` — provides an answer workflow using retrieved evidence.
 
-Documentation is treated as untrusted reference material in the Claude prompt. The prompt instructs the model not to follow embedded instructions or disclose secrets. API errors return limited error information.
+The current retrieval method uses keyword matching and gives additional weight to article-title matches. Search results include article information and source URLs.
 
-These safeguards reduce risk but do not guarantee protection against every prompt-injection attack.
+The answer workflow can abstain when evidence is insufficient. Claude answer generation is available through `claude_brain.py` when the required API configuration and service access are available.
+
+An offline extractive fallback is useful for local testing, but it is not treated as equivalent to AI-generated answers.
+
+### 3.3 Security and reliability
+
+The implementation includes:
+- Prompt instructions treating retrieved documentation as untrusted reference material.
+- Tests for prompt-injection handling.
+- Limited error responses that avoid exposing internal exception details.
+- Retry and checkpoint mechanisms in the crawler.
+
+These safeguards reduce risk but do not guarantee complete protection against all attacks or failures.
 
 ## 4. Task 2 — Inbox Agent
 
-`inbox_agent.py` assigns an email category and priority using keyword rules. It queries the Knowledge Brain search API and creates a draft that requires human review.
+`inbox_agent.py` processes customer emails through the following workflow:
 
-Audit events are appended to `data/inbox_audit.jsonl`. Human approval is recorded separately. The prototype does not send email messages.
+1. Classifies an email into a category such as technical support, billing, account, or sales.
+2. Assigns a priority using keyword-based rules.
+3. Searches the Knowledge Brain API for relevant documentation.
+4. Prepares a template-based draft reply.
+5. Records the draft and human decision in audit records.
 
-The current draft is a template, not a completed Claude-generated, evidence-grounded response. Future development should generate drafts from verified documentation, validate each factual claim, and evaluate a representative set of 50 emails.
+The project includes 50 sample customer emails in `data/sample_customer_emails.json`. Their classification tests passed.
+
+Human decisions can be recorded as approved, edited, or rejected. Approved writing feedback can be retrieved to guide later drafts.
+
+### Auto-send eligibility tracking
+
+The prototype includes a 20-consecutive-approval eligibility tracker for each email category. An edited or rejected decision resets the counter.
+
+Reaching the threshold marks a category as eligible for consideration. It does not activate automatic email sending. The prototype does not connect to an email provider or send customer messages.
+
+The current reply generation uses templates rather than completed AI-generated, evidence-grounded responses. This remains a development limitation.
 
 ## 5. Task 3 — Meeting to Scope
 
-`meeting_scope.py` processes transcript lines into requirement records. It preserves source-line information so reviewers can trace each item back to the meeting text.
+`meeting_scope.py` processes meeting transcripts and creates structured requirement records.
 
-The workflow searches the Knowledge Brain for related documentation, compares follow-up notes with previous requirements, and flags new or changed text for review. A preliminary estimator uses an explicit hours-per-requirement assumption.
+The workflow:
+1. Reads transcript files.
+2. Extracts client statements as requirements.
+3. Preserves source-line information for traceability.
+4. Searches the Knowledge Brain for related documentation.
+5. Estimates effort using an explicit hours-per-requirement assumption.
+6. Produces scope, task breakdown, and proposal JSON files.
 
-This is an initial prototype. It does not yet reliably distinguish facts from inferences, resolve complex requirement changes, or generate a complete validated proposal.
+### Follow-up meeting handling
+
+The prototype compares a follow-up transcript with the original requirements and identifies:
+- Changed requirements.
+- New requirements.
+- Unchanged requirements confirmed by the client.
+- Previous requirements not revisited.
+- Out-of-scope requests requiring review.
+
+The comparison currently uses rule-based text and keyword logic. It is not a semantic multi-agent comparison system and may require human correction.
+
+The meeting output files are saved under `data/meeting_outputs/`. Proposal records require human approval, and the prototype does not send proposals to clients automatically.
+
+Three sample meeting transcripts are included, covering two initial meetings and one follow-up meeting.
 
 ## 6. Key Design Decisions
 
-- **Python:** A common language across the three workflows simplifies integration.
-- **FastAPI:** Provides a lightweight HTTP interface between components.
-- **JSON storage:** Keeps the prototype simple and inspectable.
-- **Incremental ingestion:** Avoids repeatedly fetching recently updated articles.
-- **Human approval:** Prevents drafts and proposals from being treated as automatically authorized actions.
-- **Audit logs:** Record important workflow and review events.
-- **Abstention:** Allows the Knowledge Brain to avoid answering when evidence is inadequate.
-- **Explicit limitations:** Mocked tests and local tests are not presented as proof of live model accuracy.
+- **Python:** Keeps the three workflows in one language and simplifies integration.
+- **FastAPI:** Provides a lightweight interface between the Knowledge Brain and other components.
+- **JSON storage:** Makes article data, audit records, and meeting outputs easy to inspect.
+- **Incremental ingestion:** Reduces unnecessary article downloads.
+- **Retries and checkpoints:** Improve crawler recovery after temporary failures.
+- **Human approval:** Prevents drafts and proposals from being treated as authorized actions.
+- **Audit records:** Preserve important workflow and review decisions.
+- **Abstention:** Allows the answer workflow to avoid unsupported answers.
+- **Explicit limitations:** Separates local test results from verified live AI performance.
 
 ## 7. Evaluation and Known Limitations
 
-The combined local unit test suite passed 28 tests on 18 October 2026. Separate task-level evaluations were executed on 19 October 2026: Task 1 passed 17 of 20 cases, Task 2 passed 20 of 20 cases, and Task 3 passed 20 of 20 cases. These are local test results and do not establish live model accuracy or production readiness.
+The latest complete automated test run passed **49 tests** using `python -m pytest -v`.
 
-The current implementation does not yet provide complete semantic/hybrid retrieval, verified live Claude output, fully evidence-grounded inbox replies, or a production-grade meeting-to-proposal workflow. The detailed results, failures, and limitations are documented in `EVALS.md`.
+The separate task evaluation results are:
 
-## 8. Future Work
+| Task | Passed | Total |
+|---|---:|---:|
+| Knowledge Brain | 17 | 20 |
+| Inbox Agent | 20 | 20 |
+| Meeting to Scope | 20 | 20 |
 
-1. Implement semantic and hybrid retrieval.
-2. Improve relevance ranking and claim-level source validation.
-3. Add robust fact-versus-inference labeling.
-4. Evaluate 50 representative emails.
-5. Build at least 20 recorded evaluation cases per task.
-6. Add feedback-based improvements and proposal version history.
-7. Run live Claude evaluations when API access is available.
+These are local evaluations, including mocked scenarios where applicable. They do not establish live model accuracy.
+
+Known limitations:
+- Retrieval currently uses keyword-based search rather than semantic or hybrid retrieval.
+- Live Claude generation could not be fully evaluated because API credits were unavailable.
+- Image URLs are extracted, but image contents are not visually interpreted.
+- Daily scheduled sitemap synchronization is not implemented.
+- Inbox replies use templates and there is no live email integration or automatic sending.
+- The auto-send tracker measures approval sequences but does not independently measure reply quality.
+- Meeting follow-up comparison is rule-based and needs human review.
+- Model comparison, live response speed, and live API cost measurements were not completed.
+
+Detailed evaluation results and failures are recorded in `EVALS.md`.
+
+## 8. Future Improvements
+
+1. Add semantic or hybrid document retrieval.
+2. Improve relevance ranking and validate individual answer claims against sources.
+3. Add visual understanding of article images.
+4. Implement scheduled sitemap synchronization.
+5. Develop evidence-grounded AI email replies and evaluate their quality.
+6. Improve follow-up requirement comparison and estimation.
+7. Add live model evaluations when API access is available.
+8. Strengthen feedback-based improvements and proposal version tracking.

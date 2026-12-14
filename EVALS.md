@@ -2,131 +2,177 @@
 # Evaluation Report
 
 **Project:** AI Tech Consultant  
-**Evaluation date:** 19 October 2026  
-**Environment:** Python virtual environment on Windows
+**Latest verification date:** 13 December 2026  
+**Environment:** Python 3.13.12, Windows 10, local virtual environment
 
 ## 1. Evaluation Approach
 
-The project uses Python's `unittest` framework to test the Knowledge Brain API, Claude integration handling, security behavior, Inbox Agent, and Meeting-to-Scope workflow.
+The project uses pytest for automated testing and separate evaluation scripts for the three assignment tasks.
 
-Tests use mocks where external services are not needed. A passing mocked test verifies the tested code path; it does not prove that live Claude answers are factually correct.
+The evaluations cover:
+- Knowledge Brain document retrieval and answer handling.
+- Inbox classification, priority, feedback, and human-review behavior.
+- Meeting requirement extraction, follow-up comparison, estimates, and approval safety.
 
-## 2. Recorded Automated Test Results
+Some tests use mocked responses. Passing a mocked test verifies the tested code path; it does not prove live AI accuracy or production readiness.
 
-The following combined test command was executed:
+## 2. Latest Automated Test Results
+
+Command:
 
 ```powershell
-python -m unittest test_search.py test_claude_brain.py test_main.py test_security.py test_inbox_agent.py test_meeting_scope.py -v
+python -m pytest -v
 ```
 
-**Recorded result: 28 tests passed.**
+**Latest result: 49 tests passed, 0 failed.**
 
-| Component | Test coverage |
-|---|---|
-| Knowledge Brain search | Search behavior and result retrieval |
-| Claude integration | Empty input, missing evidence, configuration, mocked response, and API error handling |
-| API | Answer endpoint behavior and source handling | 
-| Security | Prompt-injection safeguards, source references, and error-detail handling | 
-| Inbox Agent | Email classification, priority, validation, human review, and audit behavior |
-| Meeting to Scope | Transcript validation, source-line traceability, change detection, estimates, approvals, and API search |
+| Test area | Result |
+|---|---:|
+| Knowledge Brain, Claude handling, API, and security | Passed |
+| Inbox Agent and sample email tests | Passed |
+| Meeting to Scope tests | Passed |
+| Complete project test suite | 49/49 passed |
 
-## 3. Important Limitations
+## 3. Task-Level Evaluation Results
 
-- **Live Claude:** Not verified. The Anthropic API returned an insufficient-credit error.
-- **Retrieval:** The current implementation uses keyword matching. Semantic retrieval and a full hybrid search approach remain incomplete.
-- **Citations:** Search results provide source URLs, but claim-by-claim citation accuracy has not been fully evaluated.
-- **Inbox Agent:** Draft generation currently uses a template. Live Claude-generated replies and a complete 50-email evaluation have not been verified.
-- **Meeting to Scope:** Transcript lines are recorded as review-needed items. Reliable fact-versus-inference classification and complete proposal generation remain incomplete.
-- **Prompt injection:** Existing tests check safeguards and prompt construction; they do not establish resistance to every attack.
-- **Estimates:** The current estimate is based on an explicit hours-per-requirement assumption, not validated project delivery data.
+| Task | Evaluation cases | Passed | Failed | Pass rate |
+|---|---:|---:|---:|---:|
+| Task 1: Knowledge Brain | 20 | 17 | 3 | 85% |
+| Task 2: Inbox Agent | 20 | 20 | 0 | 100% |
+| Task 3: Meeting to Scope | 20 | 20 | 0 | 100% |
 
-## 4. Task-Level Evaluation Summary
+Evaluation scripts:
+- `eval_task1.py`
+- `eval_task2.py`
+- `eval_task3.py`
 
-Each task has a dedicated evaluation script and a recorded result file. These local results measure the specific checks implemented in each script; they do not establish production readiness or live AI accuracy.
+Machine-readable results:
+- `task1_eval_results.json`
+- `task2_eval_results.json`
+- `task3_eval_results.json`
 
-| Task | Evaluation cases | Passed | Failed |
-|---|---:|---:|---:|
-| Task 1 — Knowledge Brain | 20 | 17 | 3 |
-| Task 2 — Inbox Agent | 20 | 20 | 0 |
-| Task 3 — Meeting to Scope | 20 | 20 | 0 |
+Task 1 and Task 2 results are recorded from their local evaluations. Task 3 was rerun after the follow-up comparison improvements on 13 December 2026.
 
-Task 1's three failures are documented below. Tasks 2 and 3 passed their current predefined local evaluation checks. All results are limited to the tested behavior and stated limitations. 
-## 5. Next Improvements
+## 4. Task 1 — Knowledge Brain
 
-1. Improve search relevance and implement semantic or hybrid retrieval.
-2. Review the two Task 1 keyword-evaluation failures and improve the search criteria.
-3. Evaluate citation accuracy and prompt-injection resistance more thoroughly.
-4. Improve Inbox Agent drafts with evidence-grounded responses when live AI access is available.
-5. Improve requirement extraction, change detection, and proposal version history.
-6. Run live Claude evaluations when API credits are available.
-7. Continue recording failures, limitations, and actual test results.
+**Evaluation:** 20 cases; 17 passed; 3 failed.
 
-## Task 1 — Actual Retrieval Evaluation (19 October 2026)
-
-Evaluation script: `eval_task1.py`
-Detailed machine-readable results: `task1_eval_results.json`
-
-- Total retrieval cases: 20
-- Passed under the script's keyword-matching criteria: 17
-- Failed: 3
-- Execution errors: 0
-- Observed baseline pass rate: 85% (17/20)
+The retrieval evaluation checks whether expected terms appear in the top-five search results.
 
 ### Observed failures
 
-1. Email management: the returned titles appeared relevant, but the expected keywords were not found by the evaluation criterion.
-2. Create users: the API Reference - Users article appeared in the results, but the expected keyword check failed.
-3. Unrelated weather question: keyword search returned unrelated support articles instead of an empty result.
+1. Email management: relevant email-related articles appeared, but the expected keyword criterion was not satisfied.
+2. Create users: the API Reference - Users article appeared, but the expected keyword criterion was not satisfied.
+3. Unrelated question: keyword search returned support articles for an unrelated weather question.
 
 ### Separate abstention check
 
-Query: `What is the weather on Mars today`
+Question: `What is the weather on Mars today`
 
-Observed `/answer` response:
+Observed `/answer` behavior:
 - Status: `abstained`
 - Answer: `I could not find enough relevant evidence in the documentation.`
 - Sources: empty list
 
-This separate abstention check passed. It is not included in the 20-case retrieval score.
+This separate answer-endpoint check passed. It is not counted as a passing retrieval case.
 
 ### Limitations
 
-These cases evaluate basic keyword matching, not semantic retrieval or full answer correctness. The two apparent keyword-criterion failures need review. Live Claude answer generation could not be validated because the Anthropic API account had insufficient credits. No live Claude success is claimed.
+The current retrieval implementation uses keyword matching. Semantic and hybrid retrieval are not implemented. The evaluation measures retrieval criteria, not full answer correctness. Live Claude generation has not been verified because the Anthropic API account has insufficient credits.
 
-## Task 2 — Inbox Agent Evaluation (19 October 2026)
+## 5. Task 2 — Inbox Agent
 
-Evaluation script: `eval_task2.py`
-Machine-readable results: `task2_eval_results.json`
+**Evaluation:** 20 cases; 20 passed.
 
-- Evaluation cases: 20
-- Final passed: 20
-- Final failed: 0
-- Final observed pass rate: 100%
-- Existing unit tests: 6 passed
+The local evaluation covers email classification, priority handling, missing evidence, API failure, citations, and human approval or rejection behavior.
 
 ### Improvement identified
 
-The initial evaluation passed 18 of 20 cases. The `critical` and `security` cases received high priority but were incorrectly classified as `general`. Adding `critical`, `system down`, and `security breach` to the technical-support keywords resolved both failures. The evaluation was rerun and all 20 cases passed.
+An earlier evaluation passed 18 of 20 cases. The critical and security cases received high priority but were incorrectly classified as general. Technical-support keywords were updated to include relevant terms such as critical, system down, and security breach. The evaluation was rerun and all 20 cases passed.
 
-### Evaluation scope and limitations
+### Feedback and auto-send eligibility
 
-These are local code-level checks using predefined email examples, mocked evidence for selected scenarios, and temporary audit files. They do not demonstrate live Claude-generated replies, production email integration, or end-to-end performance with a live Knowledge Brain API. The draft remains a template requiring human review; emails are not sent automatically.
+The implementation tracks consecutive unchanged approvals separately by email category. It reaches an eligibility threshold after 20 unchanged approvals. Edited or rejected drafts reset the counter.
 
-## Task 3 — Meeting to Scope Evaluation (19 October 2026)
+This is only an eligibility tracker. Actual automatic email sending, independent quality monitoring, and automatic revocation based on measured quality drops are not implemented. Human review remains required.
 
-Evaluation script: `eval_task3.py`
-Machine-readable results: `task3_eval_results.json`
+### Limitations
 
-- Local evaluation cases: 20
-- Passed: 20
-- Failed: 0
-- Observed pass rate: 100%
-- Unit tests: 10 passed
+Drafts are template-based rather than verified live AI-generated responses. Tests use local examples and mocked evidence for selected scenarios. Production email integration and live end-to-end operation have not been verified.
 
-### Evaluation scope
+The project includes 50 sample customer emails for classification testing.
 
-Cases cover transcript validation, source-line tracking, human-review flags, follow-up text comparison, estimate calculations and assumptions, approval/rejection audit safety, and Knowledge Brain API success/unavailable behavior using mocked requests.
+## 6. Task 3 — Meeting to Scope
 
-### Important limitations
+**Latest evaluation:** 20 cases; 20 passed.  
+**Unit tests:** 10 passed.
 
-The fact-versus-inference test verifies that extracted requirements are marked `unclassified_needs_review` and require human review. It does not demonstrate automatic fact/inference classification. Requirements are currently created from transcript lines rather than robust semantic extraction. Follow-up comparison uses exact text matching and does not reliably identify changed versions, maintain full proposal history, or automatically re-estimate changed scope. Estimates use a simple hours-per-requirement assumption and require human review. Live Claude and production integration were not validated.
+The evaluation covers:
+- Empty and invalid transcript handling.
+- Transcript source-line tracking.
+- Human-review requirements.
+- Follow-up requirement comparison.
+- Estimate calculations and assumptions.
+- Approval and rejection audit safety.
+- Knowledge Brain API success and unavailable behavior.
+
+### Follow-up meeting behavior
+
+The current implementation compares client statements against previous requirements using rule-based matching and specific follow-up rules. It identifies changed, new, unchanged, and out-of-scope requests in the tested scenarios.
+
+The revised proposal is marked as requiring human approval. No proposal is automatically sent to a client.
+
+### Limitations
+
+This is not a multi-agent AI implementation. It does not provide reliable general-purpose semantic understanding of arbitrary meeting transcripts. Complex changes may require human correction. Estimates use a simple hours-per-requirement assumption and are preliminary.
+
+## 7. Model Comparison, Quality, Cost, and Speed
+
+A valid live model comparison has not been completed.
+
+The Anthropic API account returned an insufficient-credit error. Therefore:
+
+| Measurement | Current status |
+|---|---|
+| Live Claude quality | Not measured |
+| Comparison between multiple AI models | Not performed |
+| Live API cost per task | Not measured |
+| Live model response speed | Not measured |
+| Local test execution | Verified |
+| Local rule-based and keyword evaluation | Verified through recorded test results |
+
+No model-quality, API-cost, or live-response-speed figures are claimed.
+
+Local test results must not be treated as a comparison between AI models.
+
+## 8. Security and Human Review
+
+The automated tests include checks for:
+- Prompt-injection text treated as untrusted evidence.
+- Unsupported questions receiving an abstention response.
+- API error details not being exposed.
+- Source references being returned.
+- Email approval not automatically sending messages.
+- Meeting approval decisions being recorded without external actions.
+
+These tests cover selected safeguards and do not prove complete security against every possible attack.
+
+## 9. Improvement Plan
+
+1. Improve keyword retrieval relevance and investigate the remaining Task 1 failures.
+2. Add semantic or hybrid retrieval.
+3. Evaluate citation accuracy and answer correctness.
+4. Add actual multimodal image understanding.
+5. Implement and test scheduled sitemap synchronization.
+6. Improve evidence-grounded email drafts and feedback evaluation.
+7. Add robust semantic meeting requirement comparison and proposal version history.
+8. Perform live model comparison and measure quality, cost, and speed when model access is available.
+9. Expand end-to-end testing with real integrations.
+
+## 10. Overall Conclusion
+
+All 49 current automated project tests passed. The three task-level evaluations recorded 17/20, 20/20, and 20/20 respectively.
+
+The project demonstrates working local prototypes for documentation retrieval, email drafting, and meeting-to-scope processing. However, live AI generation, semantic retrieval, multimodal image understanding, scheduled synchronization, production integrations, and model benchmarking remain incomplete or unverified.
+
+The results in this report describe the tested local implementation and its limitations. They do not claim production readiness.
